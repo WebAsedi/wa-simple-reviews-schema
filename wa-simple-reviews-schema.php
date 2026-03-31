@@ -3,7 +3,7 @@
 /**
  * Plugin Name: Simple Reviews Schema
  * Description: Simple metabox to manage Review schema (JSON-LD) per post/page. Lightweight, no dependencies.
- * Version: 1.0.3
+ * Version: 1.0.4
  * Author: WebAsedi
  * Author URI: https://webasedi.com
  */
@@ -182,6 +182,54 @@ class SRS_Simple_Reviews_Schema
     modal.classList.remove('srs-modal-open');
   }
 
+  function collectListData(list) {
+    var items = qsa('.srs-item', list);
+    var arr = [];
+    items.forEach(function (item) { arr.push(getItemData(item)); });
+    return arr;
+  }
+
+  function loadListData(list, reviews) {
+    list.innerHTML = '';
+    (reviews || []).forEach(function (r, i) {
+      var wrapper = document.createElement('div');
+      wrapper.innerHTML = templateItem(i);
+      var item = wrapper.firstElementChild;
+      list.appendChild(item);
+      setItemData(item, r);
+    });
+    renumber(list);
+  }
+
+  function syncLangInput(box, lang) {
+    var input = qs('.srs-lang-json[data-lang="' + lang + '"]', box);
+    if (!input) return;
+    var list = qs('.srs-list', box);
+    input.value = JSON.stringify(collectListData(list));
+  }
+
+  function switchLang(box, newLang) {
+    var activeLangInput = qs('.srs-active-lang', box);
+    if (!activeLangInput) return;
+    var oldLang = activeLangInput.value;
+
+    syncLangInput(box, oldLang);
+
+    var newInput = qs('.srs-lang-json[data-lang="' + newLang + '"]', box);
+    var reviews = [];
+    if (newInput) {
+      try { reviews = JSON.parse(newInput.value); } catch(e) { reviews = []; }
+    }
+    var list = qs('.srs-list', box);
+    loadListData(list, reviews);
+    renderTable(box);
+    activeLangInput.value = newLang;
+
+    qsa('.srs-lang-tab', box).forEach(function (tab) {
+      tab.classList.toggle('srs-lang-active', tab.getAttribute('data-lang') === newLang);
+    });
+  }
+
   function onReady() {
     var box = qs('#srs-reviews-box');
     if (!box) return;
@@ -196,6 +244,23 @@ class SRS_Simple_Reviews_Schema
     // Initial renumber + table build (in case PHP rendered existing items)
     renumber(list);
     renderTable(box);
+
+    // Language tabs
+    qsa('.srs-lang-tab', box).forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        var lang = tab.getAttribute('data-lang');
+        if (lang) switchLang(box, lang);
+      });
+    });
+
+    // Before form submit: sync current language data to hidden input
+    var form = box.closest('form');
+    if (form && qs('.srs-active-lang', box)) {
+      form.addEventListener('submit', function () {
+        var activeLang = qs('.srs-active-lang', box).value;
+        syncLangInput(box, activeLang);
+      });
+    }
 
     addBtn.addEventListener('click', function () {
       openModal(box, null);
@@ -284,6 +349,10 @@ JS;
 
             $css = <<<'CSS'
 #srs-reviews-box { font-size: 13px; }
+#srs-reviews-box .srs-lang-tabs { display: flex; gap: 0; margin-bottom: 10px; border-bottom: 1px solid #ddd; }
+#srs-reviews-box .srs-lang-tab { padding: 6px 12px; border: 1px solid transparent; border-bottom: none; background: none; cursor: pointer; margin-bottom: -1px; border-radius: 3px 3px 0 0; font-size: 12px; color: #555; }
+#srs-reviews-box .srs-lang-tab:hover { background: #f0f0f0; }
+#srs-reviews-box .srs-lang-tab.srs-lang-active { background: #fff; border-color: #ddd; border-bottom-color: #fff; font-weight: 600; color: #1d2327; }
 #srs-reviews-box .srs-row { margin: 8px 0; }
 #srs-reviews-box label { display:block; font-weight:600; margin-bottom:4px; }
 #srs-reviews-box input[type="text"],
@@ -328,6 +397,26 @@ CSS;
     return v == null ? '' : String(v);
   }
 
+  var srsLangs = (window.srsReviewsData && window.srsReviewsData.languages) || [];
+
+  function getDefaultLang() {
+    for (var i = 0; i < srsLangs.length; i++) {
+      if (srsLangs[i]['default']) return srsLangs[i].code;
+    }
+    return '';
+  }
+
+  function buildLangTabs() {
+    if (!srsLangs.length) return '';
+    var html = '<div class="srs-global-lang-tabs">';
+    srsLangs.forEach(function (l) {
+      var cls = l['default'] ? ' srs-global-lang-active' : '';
+      html += '<button type="button" class="srs-global-lang-tab' + cls + '" data-lang="' + escText(l.code) + '">' + escText(l.label) + '</button>';
+    });
+    html += '</div>';
+    return html;
+  }
+
   function createModal() {
     var existing = qs('.srs-global-modal');
     if (existing) return existing;
@@ -338,6 +427,7 @@ CSS;
     wrapper.innerHTML =
       '<div class="srs-global-dialog">' +
         '<div class="srs-global-header">Reviews for <span class="srs-global-title"></span></div>' +
+        buildLangTabs() +
         '<div class="srs-global-body">' +
           '<div class="srs-global-error" style="display:none;"></div>' +
           '<table class="srs-global-table">' +
@@ -365,38 +455,27 @@ CSS;
     return wrapper;
   }
 
-  function openModal(cell) {
-    var postId = cell.getAttribute('data-post-id');
-    var postTitle = cell.getAttribute('data-post-title') || '';
-    if (!postId) return;
-
-    var modal = createModal();
-    var titleEl = qs('.srs-global-title', modal);
+  function loadReviews(modal, lang) {
+    var postId = modal.dataset.postId;
     var tbody = qs('.srs-global-tbody', modal);
     var errorBox = qs('.srs-global-error', modal);
     var status = qs('.srs-global-status', modal);
 
-    titleEl.textContent = postTitle + ' (ID ' + postId + ')';
     tbody.innerHTML = '';
     errorBox.style.display = 'none';
     errorBox.textContent = '';
     status.textContent = 'Loading...';
 
-    modal.dataset.postId = postId;
-    modal.dataset.cellId = cell.id || '';
-
-    modal.classList.add('srs-global-open');
-    modal.setAttribute('aria-hidden', 'false');
-
-    var data = new window.FormData();
-    data.append('action', 'srs_get_reviews');
-    data.append('post_id', postId);
-    data.append('_ajax_nonce', (window.srsReviewsData && window.srsReviewsData.nonce) || '');
+    var fd = new window.FormData();
+    fd.append('action', 'srs_get_reviews');
+    fd.append('post_id', postId);
+    fd.append('_ajax_nonce', (window.srsReviewsData && window.srsReviewsData.nonce) || '');
+    if (lang) fd.append('lang', lang);
 
     window.fetch(ajaxurl, {
       method: 'POST',
       credentials: 'same-origin',
-      body: data
+      body: fd
     }).then(function (res) { return res.json(); }).then(function (json) {
       if (!json || !json.success) {
         errorBox.textContent = (json && json.data && json.data.message) || 'Unable to load reviews.';
@@ -404,7 +483,6 @@ CSS;
         status.textContent = '';
         return;
       }
-
       var items = json.data.reviews || [];
       items.forEach(function (r, idx) {
         appendRow(tbody, idx, r);
@@ -415,6 +493,32 @@ CSS;
       errorBox.style.display = 'block';
       status.textContent = '';
     });
+  }
+
+  function openModal(cell) {
+    var postId = cell.getAttribute('data-post-id');
+    var postTitle = cell.getAttribute('data-post-title') || '';
+    if (!postId) return;
+
+    var modal = createModal();
+    var titleEl = qs('.srs-global-title', modal);
+
+    titleEl.textContent = postTitle + ' (ID ' + postId + ')';
+
+    modal.dataset.postId = postId;
+    modal.dataset.cellId = cell.id || '';
+
+    var defaultLang = getDefaultLang();
+    modal.dataset.lang = defaultLang;
+
+    qsa('.srs-global-lang-tab', modal).forEach(function (tab) {
+      tab.classList.toggle('srs-global-lang-active', tab.getAttribute('data-lang') === defaultLang);
+    });
+
+    modal.classList.add('srs-global-open');
+    modal.setAttribute('aria-hidden', 'false');
+
+    loadReviews(modal, defaultLang);
   }
 
   function appendRow(tbody, index, data) {
@@ -512,6 +616,18 @@ CSS;
         return;
       }
 
+      if (e.target.classList.contains('srs-global-lang-tab')) {
+        var newLang = e.target.getAttribute('data-lang');
+        if (newLang && newLang !== modal.dataset.lang) {
+          modal.dataset.lang = newLang;
+          qsa('.srs-global-lang-tab', modal).forEach(function (tab) {
+            tab.classList.toggle('srs-global-lang-active', tab.getAttribute('data-lang') === newLang);
+          });
+          loadReviews(modal, newLang);
+        }
+        return;
+      }
+
       var tbody = qs('.srs-global-tbody', modal);
       var errorBox = qs('.srs-global-error', modal);
       var status = qs('.srs-global-status', modal);
@@ -587,6 +703,7 @@ CSS;
         payload.append('post_id', postId);
         payload.append('_ajax_nonce', (window.srsReviewsData && window.srsReviewsData.nonce) || '');
         payload.append('reviews', JSON.stringify(rows));
+        if (modal.dataset.lang) payload.append('lang', modal.dataset.lang);
 
         window.fetch(ajaxurl, {
           method: 'POST',
@@ -688,6 +805,33 @@ JS;
   font-size: 14px;
   margin-bottom: 10px;
 }
+.srs-global-lang-tabs {
+  display: flex;
+  gap: 0;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #ddd;
+}
+.srs-global-lang-tab {
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: none;
+  cursor: pointer;
+  margin-bottom: -1px;
+  border-radius: 3px 3px 0 0;
+  font-size: 13px;
+  color: #555;
+}
+.srs-global-lang-tab:hover {
+  background: #f0f0f0;
+}
+.srs-global-lang-tab.srs-global-lang-active {
+  background: #fff;
+  border-color: #ddd;
+  border-bottom-color: #fff;
+  font-weight: 600;
+  color: #1d2327;
+}
 .srs-global-body {
   margin-bottom: 12px;
 }
@@ -783,12 +927,12 @@ CSS;
             wp_enqueue_style('srs-admin-list');
             wp_add_inline_style('srs-admin-list', $list_css);
 
-            // Localized data for AJAX (nonce)
             wp_localize_script(
                 'srs-admin-list',
                 'srsReviewsData',
                 [
-                    'nonce' => wp_create_nonce('srs_reviews_nonce'),
+                    'nonce'     => wp_create_nonce('srs_reviews_nonce'),
+                    'languages' => self::get_languages_for_js(),
                 ]
             );
         }
@@ -798,10 +942,29 @@ CSS;
     {
         wp_nonce_field('srs_reviews_save', self::NONCE_KEY);
 
+        $languages = self::get_tp_languages();
+        $default_lang = self::get_tp_default_language();
+        $has_multilang = count($languages) > 1;
+
         $reviews = self::get_reviews($post->ID);
 
         echo '<div id="srs-reviews-box">';
         echo '<p style="margin:0 0 8px;">Manage reviews for this page. They will be output as JSON-LD schema on the frontend.</p>';
+
+        if ($has_multilang) {
+            echo '<div class="srs-lang-tabs">';
+            foreach ($languages as $lang) {
+                $label = self::get_language_label($lang);
+                $active = $lang === $default_lang ? ' srs-lang-active' : '';
+                echo '<button type="button" class="srs-lang-tab' . $active . '" data-lang="' . esc_attr($lang) . '">' . esc_html($label) . '</button>';
+            }
+            echo '</div>';
+            foreach ($languages as $lang) {
+                $lang_reviews = self::get_reviews_for_lang($post->ID, $lang);
+                echo '<input type="hidden" name="srs_reviews_lang[' . esc_attr($lang) . ']" class="srs-lang-json" data-lang="' . esc_attr($lang) . '" value="' . esc_attr(wp_json_encode($lang_reviews)) . '">';
+            }
+            echo '<input type="hidden" class="srs-active-lang" value="' . esc_attr($default_lang) . '">';
+        }
 
         echo '<table class="srs-table">';
         echo '<thead><tr>';
@@ -813,9 +976,14 @@ CSS;
         echo '<p><button type="button" class="button srs-add">+ Add review</button></p>';
 
         echo '<div class="srs-list" style="display:none;">';
-        if (!empty($reviews)) {
+        if ($has_multilang) {
+            $init_reviews = self::get_reviews_for_lang($post->ID, $default_lang);
+        } else {
+            $init_reviews = $reviews;
+        }
+        if (!empty($init_reviews)) {
             $i = 0;
-            foreach ($reviews as $r) {
+            foreach ($init_reviews as $r) {
                 self::render_item_fields($i, $r);
                 $i++;
             }
@@ -924,6 +1092,24 @@ CSS;
             return;
         }
 
+        $lang_data = $_POST['srs_reviews_lang'] ?? null;
+        if (is_array($lang_data)) {
+            $valid_langs = self::get_tp_languages();
+            foreach ($lang_data as $lang => $json_str) {
+                if (!empty($valid_langs) && !in_array($lang, $valid_langs, true)) continue;
+                $decoded = json_decode(wp_unslash($json_str), true);
+                if (!is_array($decoded)) $decoded = [];
+                $clean = self::sanitize_reviews_array($decoded);
+                $meta_key = self::meta_key_for_lang($lang);
+                if (empty($clean)) {
+                    delete_post_meta($post_id, $meta_key);
+                } else {
+                    update_post_meta($post_id, $meta_key, wp_json_encode($clean, JSON_UNESCAPED_UNICODE));
+                }
+            }
+            return;
+        }
+
         $raw = $_POST['srs_reviews'] ?? [];
         if (!is_array($raw)) {
             $raw = [];
@@ -936,7 +1122,6 @@ CSS;
             return;
         }
 
-        // Store as JSON to keep it compact and fast to read
         update_post_meta($post_id, self::META_KEY, wp_json_encode($clean, JSON_UNESCAPED_UNICODE));
     }
 
@@ -1062,7 +1247,15 @@ CSS;
             wp_send_json_error(['message' => __('Invalid post.', 'srs')]);
         }
 
-        $reviews = self::get_reviews($post_id);
+        $lang = isset($_POST['lang']) ? sanitize_text_field($_POST['lang']) : '';
+        $languages = self::get_tp_languages();
+
+        if ($lang !== '' && count($languages) > 1) {
+            $reviews = self::get_reviews_for_lang($post_id, $lang);
+        } else {
+            $reviews = self::get_reviews($post_id);
+        }
+
         wp_send_json_success(['reviews' => $reviews]);
     }
 
@@ -1078,6 +1271,11 @@ CSS;
             wp_send_json_error(['message' => __('Invalid post.', 'srs')]);
         }
 
+        $lang = isset($_POST['lang']) ? sanitize_text_field($_POST['lang']) : '';
+        $languages = self::get_tp_languages();
+        $use_lang = ($lang !== '' && count($languages) > 1);
+        $meta_key = $use_lang ? self::meta_key_for_lang($lang) : self::META_KEY;
+
         $raw_json = isset($_POST['reviews']) ? (string)wp_unslash($_POST['reviews']) : '';
         $decoded = $raw_json !== '' ? json_decode($raw_json, true) : [];
         if (!is_array($decoded)) {
@@ -1087,11 +1285,11 @@ CSS;
         $clean = self::sanitize_reviews_array($decoded);
 
         if (empty($clean)) {
-            delete_post_meta($post_id, self::META_KEY);
+            delete_post_meta($post_id, $meta_key);
             wp_send_json_success(['count' => 0, 'avg' => '']);
         }
 
-        update_post_meta($post_id, self::META_KEY, wp_json_encode($clean, JSON_UNESCAPED_UNICODE));
+        update_post_meta($post_id, $meta_key, wp_json_encode($clean, JSON_UNESCAPED_UNICODE));
 
         $count = count($clean);
         $sum = 0.0;
@@ -1115,6 +1313,66 @@ CSS;
         return is_array($arr) ? $arr : [];
     }
 
+    private static function get_tp_languages(): array
+    {
+        $settings = get_option('trp_settings');
+        if (!$settings || empty($settings['translation-languages'])) {
+            return [];
+        }
+        return array_values((array) $settings['translation-languages']);
+    }
+
+    private static function get_tp_default_language(): string
+    {
+        $settings = get_option('trp_settings');
+        return !empty($settings['default-language']) ? $settings['default-language'] : get_locale();
+    }
+
+    private static function get_language_label(string $locale): string
+    {
+        if (function_exists('locale_get_display_language')) {
+            $name = locale_get_display_language($locale, $locale);
+            if ($name && $name !== $locale) {
+                return ucfirst($name);
+            }
+        }
+        return $locale;
+    }
+
+    private static function meta_key_for_lang(string $lang): string
+    {
+        $default = self::get_tp_default_language();
+        if ($lang === $default || $lang === '') {
+            return self::META_KEY;
+        }
+        return self::META_KEY . '_' . $lang;
+    }
+
+    private static function get_reviews_for_lang(int $post_id, string $lang): array
+    {
+        $key = self::meta_key_for_lang($lang);
+        $json = get_post_meta($post_id, $key, true);
+        if (!$json) return [];
+        $arr = json_decode((string)$json, true);
+        return is_array($arr) ? $arr : [];
+    }
+
+    private static function get_languages_for_js(): array
+    {
+        $languages = self::get_tp_languages();
+        if (count($languages) < 2) return [];
+        $default = self::get_tp_default_language();
+        $result = [];
+        foreach ($languages as $code) {
+            $result[] = [
+                'code'    => $code,
+                'label'   => self::get_language_label($code),
+                'default' => ($code === $default),
+            ];
+        }
+        return $result;
+    }
+
     public static function output_jsonld(): void
     {
         if (!is_singular()) return;
@@ -1122,7 +1380,16 @@ CSS;
         $post_id = get_queried_object_id();
         if (!$post_id) return;
 
-        $reviews = self::get_reviews($post_id);
+        $languages = self::get_tp_languages();
+        if (count($languages) > 1) {
+            $current_lang = get_locale();
+            $reviews = self::get_reviews_for_lang($post_id, $current_lang);
+            if (empty($reviews)) {
+                $reviews = self::get_reviews($post_id);
+            }
+        } else {
+            $reviews = self::get_reviews($post_id);
+        }
         if (empty($reviews)) return;
 
         $page_url = get_permalink($post_id);

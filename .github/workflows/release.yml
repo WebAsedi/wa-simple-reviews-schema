@@ -1,0 +1,37 @@
+name: Build Release Zip
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer
+
+      - name: Install dependencies
+        run: composer install --no-dev --optimize-autoloader --no-interaction
+
+      - name: Build plugin zip
+        run: |
+          PLUGIN_SLUG="wa-simple-reviews-schema"
+          mkdir -p /tmp/$PLUGIN_SLUG
+          rsync -a --exclude='.git' --exclude='.github' --exclude='.gitignore' --exclude='composer.json' --exclude='composer.lock' ./ /tmp/$PLUGIN_SLUG/
+          cd /tmp && zip -r $PLUGIN_SLUG.zip $PLUGIN_SLUG/
+
+      - name: Upload zip to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: /tmp/wa-simple-reviews-schema.zip

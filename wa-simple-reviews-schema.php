@@ -3,7 +3,7 @@
 /**
  * Plugin Name: Simple Reviews Schema
  * Description: Simple metabox to manage Review schema (JSON-LD) per post/page. Lightweight, no dependencies.
- * Version: 1.0.2
+ * Version: 1.0.3
  * Author: WebAsedi
  * Author URI: https://webasedi.com
  */
@@ -346,7 +346,13 @@ CSS;
             '</tr></thead>' +
             '<tbody class="srs-global-tbody"></tbody>' +
           '</table>' +
-          '<button type="button" class="button srs-global-add">+ Add review</button>' +
+          '<div class="srs-global-actions">' +
+            '<button type="button" class="button srs-global-add">+ Add review</button>' +
+            '<span class="srs-global-actions-right">' +
+              '<button type="button" class="button srs-global-copy">Copy all</button> ' +
+              '<button type="button" class="button srs-global-paste">Paste</button>' +
+            '</span>' +
+          '</div>' +
         '</div>' +
         '<div class="srs-global-footer">' +
           '<span class="srs-global-status" style="margin-right:auto;"></span>' +
@@ -514,6 +520,49 @@ CSS;
         appendRow(tbody, qsa('tr', tbody).length, { author: '', rating: '', date: '' });
         errorBox.style.display = 'none';
         errorBox.textContent = '';
+        return;
+      }
+
+      if (e.target.classList.contains('srs-global-copy')) {
+        var rows = collectRows(tbody);
+        if (!rows.length) {
+          status.textContent = 'Nothing to copy.';
+          return;
+        }
+        var json = JSON.stringify(rows, null, 2);
+        navigator.clipboard.writeText(json).then(function () {
+          status.textContent = 'Copied ' + rows.length + ' review(s) to clipboard.';
+        }).catch(function () {
+          status.textContent = 'Copy failed – check browser permissions.';
+        });
+        return;
+      }
+
+      if (e.target.classList.contains('srs-global-paste')) {
+        navigator.clipboard.readText().then(function (text) {
+          var parsed;
+          try { parsed = JSON.parse(text); } catch (ex) { parsed = null; }
+          if (!Array.isArray(parsed) || !parsed.length) {
+            errorBox.textContent = 'Clipboard does not contain valid reviews JSON.';
+            errorBox.style.display = 'block';
+            return;
+          }
+          errorBox.style.display = 'none';
+          errorBox.textContent = '';
+          var startIdx = qsa('tr', tbody).length;
+          parsed.forEach(function (r, i) {
+            appendRow(tbody, startIdx + i, {
+              author: r.author || '',
+              rating: r.rating != null ? String(r.rating) : '',
+              date: r.date || '',
+              body: r.body || ''
+            });
+          });
+          status.textContent = 'Pasted ' + parsed.length + ' review(s). Click "Save changes" to persist.';
+        }).catch(function () {
+          errorBox.textContent = 'Paste failed – check browser clipboard permissions.';
+          errorBox.style.display = 'block';
+        });
         return;
       }
 
@@ -702,6 +751,16 @@ JS;
   min-height: 90px;
   box-sizing: border-box;
   resize: vertical;
+}
+.srs-global-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.srs-global-actions-right {
+  display: flex;
+  gap: 4px;
 }
 .srs-global-footer {
   display: flex;

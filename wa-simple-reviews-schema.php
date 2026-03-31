@@ -15,11 +15,11 @@ require_once __DIR__ . '/vendor/autoload.php';
 use YahnisElsts\PluginUpdateChecker\v5\PucFactory;
 
 $srsUpdateChecker = PucFactory::buildUpdateChecker(
-    'https://github.com/AleKon69/wa-simple-reviews-schema/',
+    'https://github.com/WebAsedi/wa-simple-reviews-schema/',
     __FILE__,
     'wa-simple-reviews-schema'
 );
-$srsUpdateChecker->setBranch('main');
+$srsUpdateChecker->setBranch('master');
 $srsUpdateChecker->getVcsApi()->enableReleaseAssets();
 
 class SRS_Simple_Reviews_Schema

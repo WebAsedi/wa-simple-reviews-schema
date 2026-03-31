@@ -3,7 +3,7 @@
 /**
  * Plugin Name: Simple Reviews Schema
  * Description: Simple metabox to manage Review schema (JSON-LD) per post/page. Lightweight, no dependencies.
- * Version: 1.0.0
+ * Version: 1.0.2
  * Author: WebAsedi
  * Author URI: https://webasedi.com
  */
